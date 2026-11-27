@@ -125,6 +125,11 @@ class ReactiveTests
         // Power off: engine pauses
         service.SetPower(false).Wait(); writes = hid.Writes; sensors.Values["cpu_load"] = 0; engine.Step(1); Settle(service);
         Check(hid.Writes == writes && service.Snapshot().Power == "off", "no reactive writes while everything is off");
+        // One device lights up by itself while off (state becomes "mixed"): reactions must not repaint the switched-off zones.
+        int keyWrites = keys.ModeWrites, keyFrames = keys.Frames; keys.State[4] = 3;
+        service.Scan().Wait(); Check(service.Snapshot().Power == "mixed", "a zone lit by something else makes the state mixed");
+        for (int i = 0; i < 3; i++) { engine.Step(1); Settle(service); }
+        Check(hid.Writes == writes && keys.ModeWrites == keyWrites && keys.Frames == keyFrames, "reactions leave switched-off zones alone even when the state is mixed");
         service.SetPower(true).Wait(); for (int i = 0; i < 12; i++) { engine.Step(1); Settle(service); }
         Check(Zone(service, "X68HE").CurrentColor.G == 255, "after Ligar the rule takes over again");
 

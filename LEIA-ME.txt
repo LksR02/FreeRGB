@@ -1,3 +1,22 @@
+LUME RGB 3.9 — "DESLIGAR" CONTINUA DESLIGADO
+
+CORRIGIDO NA 3.9
+• Luzes desligadas pelo Lume voltavam a acender sozinhas depois de um tempo
+  com o PC parado. Agora, enquanto você deixa tudo desligado, o Lume confere
+  os dispositivos a cada 20 s, logo depois de qualquer evento de dispositivo
+  do Windows e ao voltar do sono ou desbloquear o PC. Se alguma zona
+  acender sem você pedir (por exemplo o controlador da placa reiniciando com
+  a configuração salva dele, o teclado acordando ou outro programa de RGB),
+  ela é apagada de novo. O "Ligar" continua restaurando as cores de antes.
+• A linha de status e o registro dizem qual zona acendeu e quais programas
+  de RGB conhecidos estavam abertos (MSI Center, SignalRGB, iCUE…), para
+  achar a causa. "Copiar diagnóstico" também mostra isso.
+• Com tudo desligado, as Reações não repintam zonas desligadas, mesmo que
+  outra zona tenha acendido por fora. A recuperação do teclado preso no
+  modo ao vivo também não o acende mais quando ele está desligado.
+• Uma zona que você acende de propósito enquanto o resto está desligado
+  continua acesa.
+
 LUME RGB 3.8 — MONITORAMENTO CORRIGIDO E TRANSIÇÕES DO X68HE
 
 NOVO NA 3.8

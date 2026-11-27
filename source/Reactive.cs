@@ -149,6 +149,8 @@ namespace LumeRgb
                 double tau = TimeConstant(settings.SmoothingOrDefault);
                 double alpha = tau <= 0 ? 1 : 1 - Math.Exp(-Math.Max(0, dt) / tau);
                 var targets = new Dictionary<string, ZoneSetting>();
+                // Zones the user switched off stay off, even if another zone is lit (state "mixed").
+                var switchedOff = service.SwitchedOffKeys();
                 foreach (var rule in settings.Reactions.Where(r => r.Enabled))
                 {
                     var reading = sensors.Get(rule.Sensor);
@@ -158,7 +160,7 @@ namespace LumeRgb
                     smoothed[rule.Id] = value;
                     foreach (var key in rule.Keys)
                     {
-                        if (!snap.Zones.Any(z => z.Key == key)) continue;
+                        if (!snap.Zones.Any(z => z.Key == key) || switchedOff.Contains(key)) continue;
                         var target = Evaluate(rule, key, value);
                         if (key == Keyboard && live && target.Effect == "Breathing")
                         {

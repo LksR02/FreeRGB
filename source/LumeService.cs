@@ -113,6 +113,9 @@ namespace LumeRgb
                     // A device that stopped answering is reconnected in the background (at most every 5 s).
                     bool rescan; lock (gate) rescan = backend != null && backend.NeedsRescan && (DateTime.UtcNow - lastScan).TotalSeconds >= 5;
                     if (rescan) { try { ScanNow(); } catch (Exception e) { AppLog.Write("Reconectar dispositivos: " + e.Message); } Raise(); }
+                    // Lights switched off by the user stay off, whatever turned them back on (see OffGuard).
+                    bool guard; lock (gate) guard = Settings.PowerMemory != null && !desiredPower.HasValue && backend != null && DateTime.UtcNow >= offGuardAt;
+                    if (guard) { offGuardAt = DateTime.UtcNow.AddSeconds(OffGuardSeconds); OffGuard(); }
                     continue;
                 }
                 job();
@@ -236,8 +239,67 @@ namespace LumeRgb
                 streamedKeyboard = null;
             }
             HealKeyboard();
+            lock (gate) offGuardAt = DateTime.UtcNow.AddSeconds(1); // a re-connected device may come back lit
         }
         DateTime lastScan = DateTime.MinValue;
+
+        // ---------- keeping "Desligar" off ----------
+        // While the user has the lights switched off (PowerMemory holds what "Ligar" restores), the devices are read
+        // every OffGuardSeconds and right after a rescan or a resume. A zone found lit again (the board's controller
+        // restarting with its own saved settings, the keyboard waking, another RGB program) is switched off again;
+        // the memory for "Ligar" is kept as it was.
+        internal double OffGuardSeconds = 20;
+        DateTime offGuardAt = DateTime.MinValue;
+        public void CheckOffSoon() { lock (gate) offGuardAt = DateTime.UtcNow.AddSeconds(1); signal.Set(); }
+        // Zones the user switched off and has not lit again since.
+        public HashSet<string> SwitchedOffKeys()
+        {
+            lock (gate)
+            {
+                var m = Settings.PowerMemory;
+                return m == null ? new HashSet<string>() : new HashSet<string>(m.Zones.Select(z => z.Key));
+            }
+        }
+        void OffGuard()
+        {
+            HashSet<string> off = SwitchedOffKeys();
+            lock (gate) if (off.Count == 0 || desiredPower.HasValue || backend == null || !backend.IsConnected) return;
+            try { Refresh(); } catch (Exception e) { AppLog.Write("Desligado (conferir): " + e.Message); return; }
+            List<RgbZone> current; lock (gate) current = zones.Select(Copy).ToList();
+            var relit = current.Where(z => off.Contains(z.Key) && z.CurrentBrightnessPercent > 0).ToList();
+            if (relit.Count == 0) return;
+            AppLog.Write("Desligado: " + String.Join(", ", relit.Select(z => z.Key + " (" + z.Effect + " " + SettingsStore.Hex(z.CurrentColor) + " " + z.CurrentBrightnessPercent + "%)").ToArray()) +
+                " acendeu sem o Lume pedir; apagando de novo. Programas de RGB abertos: " + RgbPrograms());
+            // Off for the switched-off zones; the other board headers are sent as they are (the board takes all four together).
+            bool boardRelit = relit.Any(z => BoardKeys.Contains(z.Key));
+            var settings = current.Where(z => off.Contains(z.Key) ? (relit.Contains(z) || (boardRelit && BoardKeys.Contains(z.Key))) : boardRelit && BoardKeys.Contains(z.Key))
+                .Select(z => new ZoneSetting { Key = z.Key, Color = z.CurrentColor, Effect = Normalize(z.Key, z.Effect), SpeedPercent = z.CurrentSpeedPercent,
+                    BrightnessPercent = off.Contains(z.Key) ? 0 : z.CurrentBrightnessPercent }).ToList();
+            try { backend.Apply(settings); }
+            catch (Exception e) { AppLog.Write("Desligado (apagar de novo): " + e.Message); TryRefresh(); Raise(); return; }
+            TryRefresh();
+            lock (gate)
+            {
+                status = "Às " + DateTime.Now.ToString("HH:mm") + " " + (relit.Count == 1 ? ZoneNameUnlocked(relit[0].Key) + " acendeu" : relit.Count + " zonas acenderam") +
+                    " sozinho(s) e o Lume apagou de novo (detalhes no registro).";
+                statusError = false;
+            }
+            Raise();
+        }
+        // RGB programs that may write to the same devices (named in the log when lights come back on by themselves).
+        static readonly string[] KnownRgbPrograms = { "MSI.CentralServer", "MSI Center", "MSI.TerminalServer", "LEDKeeper2", "LEDKeeper", "Mystic_Light_Service",
+            "MysticLight", "MysticLight3", "LightKeeperService", "SignalRgb", "SignalRGB", "iCUE", "Corsair.Service", "OpenRGB", "Dynamic RGB", "iot_driver",
+            "LightingService", "ArmouryCrate.Service", "ArmourySocketServer", "RazerCentralService", "lghub_agent", "NZXT CAM" };
+        public static string RgbPrograms()
+        {
+            try
+            {
+                var names = new HashSet<string>(Process.GetProcesses().Select(p => { try { return p.ProcessName; } catch { return ""; } }), StringComparer.OrdinalIgnoreCase);
+                var found = KnownRgbPrograms.Where(names.Contains).ToList();
+                return found.Count == 0 ? "nenhum conhecido" : String.Join(", ", found.ToArray());
+            }
+            catch (Exception e) { return "não foi possível listar (" + e.Message + ")"; }
+        }
         // The keyboard can be left in the live mode (Lume closed or crashed while reactions drove it): it then
         // shows a frozen frame and looks "dead". When no reaction is using it, bring back its normal colour.
         void HealKeyboard()
@@ -250,9 +312,11 @@ namespace LumeRgb
             }
             if (keyboard == null || reacting) return;
             Color color = keyboard.CurrentColor; if (color.R + color.G + color.B < 24) color = Color.White;
+            // Switched off by the user: leave the live mode but stay dark.
+            int brightness = SwitchedOffKeys().Contains("X68HE") ? 0 : 100;
             try
             {
-                backend.Apply(new List<ZoneSetting> { new ZoneSetting { Key = "X68HE", Color = color, BrightnessPercent = 100, Effect = "Static", SpeedPercent = keyboard.CurrentSpeedPercent } });
+                backend.Apply(new List<ZoneSetting> { new ZoneSetting { Key = "X68HE", Color = color, BrightnessPercent = brightness, Effect = "Static", SpeedPercent = keyboard.CurrentSpeedPercent } });
                 Refresh(); AppLog.Write("Teclado X68HE: estava preso no modo ao vivo; cor normal restaurada.");
             }
             catch (Exception e) { AppLog.Write("Teclado X68HE (restaurar modo ao vivo): " + e.Message); TryRefresh(); }
@@ -416,6 +480,7 @@ namespace LumeRgb
             // Remember first: if anything fails mid-way, "Ligar" still knows what to restore.
             Mutate(s => s.PowerMemory = memory);
             ApplyOff(current);
+            lock (gate) offGuardAt = DateTime.UtcNow.AddSeconds(OffGuardSeconds); // start watching that it stays off
         }
         void ApplyOff(List<RgbZone> current)
         {
@@ -572,6 +637,8 @@ namespace LumeRgb
                         else { lines.Add(backend.Diagnostics()); foreach (var n in backend.DiscoveryNotes) lines.Add("Aviso: " + n); }
                         foreach (var z in zones) lines.Add(String.Format("Zona {0}: {1} {2} brilho {3}% ritmo {4}%", z.Key, z.Effect, SettingsStore.Hex(z.CurrentColor), z.CurrentBrightnessPercent, z.CurrentSpeedPercent));
                         lines.Add("Status: " + status + (statusError ? " (erro)" : ""));
+                        lines.Add("Desligado pelo usuário: " + (Settings.PowerMemory == null ? "não" : String.Join(", ", Settings.PowerMemory.Zones.Select(z => z.Key).ToArray())));
+                        lines.Add("Programas de RGB abertos: " + RgbPrograms());
                         lines.Add("Reações: " + (Settings.ReactionsEnabled ? "ligadas" : "desligadas") + ", " + Settings.Reactions.Count + " regras, " + Settings.RateOrDefault + "/s, teclado " + (Settings.KeyboardCompat ? "compatível" : "ao vivo"));
                     }
                 }
