@@ -40,3 +40,22 @@ jobs:
       - name: Compilar como o COMPILAR.bat e o atualizador, e rodar os testes
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File tools\ci-windows.ps1
+      - name: Abrir o LumeRGB.exe compilado no Windows
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tools\ci-smoke.ps1 LumeRGB.exe
+
+  zip:
+    name: Abrir o zip do pacote no Windows
+    needs: linux
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: LumeRGB
+          path: pacote
+      - name: Extrair o zip como o usuário faz e abrir o LumeRGB.exe
+        shell: powershell
+        run: |
+          Expand-Archive -LiteralPath pacote\LumeRGB.zip -DestinationPath extraido -Force
+          powershell -NoProfile -ExecutionPolicy Bypass -File tools\ci-smoke.ps1 extraido\LumeRGB\LumeRGB.exe
