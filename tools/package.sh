@@ -7,21 +7,25 @@ out="$root/dist"; stage="$out/LumeRGB"; bin="$out/bin"
 rm -rf "$stage" "$bin" "$out/LumeRGB.zip"; mkdir -p "$stage" "$bin"
 cd "$root/source"
 core="MsiRgbController.cs X68KeyboardController.cs WindowsDevices.cs LightingHub.cs LampArray.cs PersonalSettings.cs LumeService.cs Sensors.cs Reactive.cs"
+# Compile against the .NET Framework 4.8 reference assemblies, not Mono's own mscorlib: Mono's has
+# .NET Core-only overloads (string.TrimEnd(), Trim(char), Split(char, options)...) that mcs would bind to,
+# and the exe then dies on Windows with MissingMethodException before it can even log the error.
+sdk="-sdk:4.8-api"
 refs="-r:System.Drawing.dll -r:System.Runtime.Serialization.dll -r:System.Management.dll"
 for t in MsiNativeTests X68KeyboardControllerTests SettingsTests ServiceTests ReactiveTests; do
-  mcs -langversion:5 -nologo $refs -out:"$bin/$t.exe" $core "tests/$t.cs"
+  mcs $sdk -langversion:5 -nologo $refs -out:"$bin/$t.exe" $core "tests/$t.cs"
   mono "$bin/$t.exe" | tail -1
 done
-mcs -langversion:5 -nologo $refs -r:System.Web.Extensions.dll -r:System.IO.Compression.dll -r:System.IO.Compression.FileSystem.dll -out:"$bin/UpdaterOfflineTests.exe" $core Updater.cs tests/UpdaterOfflineTests.cs
+mcs $sdk -langversion:5 -nologo $refs -r:System.Web.Extensions.dll -r:System.IO.Compression.dll -r:System.IO.Compression.FileSystem.dll -out:"$bin/UpdaterOfflineTests.exe" $core Updater.cs tests/UpdaterOfflineTests.cs
 mono "$bin/UpdaterOfflineTests.exe" mcs | tail -1
-mcs -langversion:5 -nologo $refs -r:System.Windows.Forms.dll -r:../lib/LibreHardwareMonitorLib.dll -out:"$bin/AdvancedSensorsTests.exe" $core HardwareMonitor.cs tests/AdvancedSensorsTests.cs
+mcs $sdk -langversion:5 -nologo $refs -r:System.Windows.Forms.dll -r:../lib/LibreHardwareMonitorLib.dll -out:"$bin/AdvancedSensorsTests.exe" $core HardwareMonitor.cs tests/AdvancedSensorsTests.cs
 mono "$bin/AdvancedSensorsTests.exe" | tail -1
-mcs -langversion:5 -nologo $refs -r:System.Windows.Forms.dll -r:../lib/LibreHardwareMonitorLib.dll -out:"$bin/SensorWorkerTests.exe" $core HardwareMonitor.cs tests/SensorWorkerTests.cs
+mcs $sdk -langversion:5 -nologo $refs -r:System.Windows.Forms.dll -r:../lib/LibreHardwareMonitorLib.dll -out:"$bin/SensorWorkerTests.exe" $core HardwareMonitor.cs tests/SensorWorkerTests.cs
 mono "$bin/SensorWorkerTests.exe" | tail -1
-mcs -langversion:5 -nologo $refs -r:System.Windows.Forms.dll -out:"$bin/WidgetPreview.exe" $core DesktopWidgets.cs tests/WidgetPreview.cs
+mcs $sdk -langversion:5 -nologo $refs -r:System.Windows.Forms.dll -out:"$bin/WidgetPreview.exe" $core DesktopWidgets.cs tests/WidgetPreview.cs
 mono "$bin/WidgetPreview.exe" "$bin" >/dev/null
 # Same options file as COMPILAR.bat and the in-app updater.
-mcs -langversion:5 @build.rsp -out:"$stage/LumeRGB.exe" -win32icon:lume.ico -lib:../lib *.cs
+mcs $sdk -langversion:5 @build.rsp -out:"$stage/LumeRGB.exe" -win32icon:lume.ico -lib:../lib *.cs
 cp "$root"/lib/*.dll "$root/source/LumeRGB.exe.config" "$stage/"
 cp -r "$root/ui" "$stage/ui"
 mkdir -p "$stage/source"; cp "$root"/source/*.cs "$root/source/build.ps1" "$root/source/build.rsp" "$root/source/LumeRGB.exe.config" "$root/source/lume.ico" "$stage/source/"; cp -r "$root/source/tests" "$stage/source/tests"
