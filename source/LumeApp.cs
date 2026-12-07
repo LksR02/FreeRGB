@@ -17,7 +17,7 @@ namespace LumeRgb
 {
     static class Program
     {
-        public const string Version = "3.8";
+        public const string Version = "3.10";
         static readonly string[] Commands = { "show", "toggle", "on", "off" };
         public static string EventName(string command) { return "Local\\LumeRGBStandalone." + command; }
 
@@ -136,6 +136,9 @@ namespace LumeRgb
             tray.ContextMenuStrip.Opening += (s, e) => { Menus.BuildMain(this, tray.ContextMenuStrip.Items, null); e.Cancel = false; };
             tray.MouseClick += (s, e) => { if (e.Button == MouseButtons.Left) ShowWindow(); };
             rescan.Tick += delegate { rescan.Stop(); Run(Service.Scan()); };
+            // Back from sleep or a locked screen: devices may have restarted with their own saved lighting.
+            Microsoft.Win32.SystemEvents.PowerModeChanged += OnPowerModeChanged;
+            Microsoft.Win32.SystemEvents.SessionSwitch += OnSessionSwitch;
             Service.Changed += delegate
             {
                 // Coalesce bursts of hardware events into one UI refresh.
@@ -242,6 +245,15 @@ namespace LumeRgb
             if (error) Service.SetStatus(text, true);
         }
         public void RequestRescan() { rescan.Stop(); rescan.Start(); }
+        void OnPowerModeChanged(object sender, Microsoft.Win32.PowerModeChangedEventArgs e)
+        {
+            if (e.Mode == Microsoft.Win32.PowerModes.Resume) Post(() => { if (!exiting) { RequestRescan(); Service.CheckOffSoon(); } });
+        }
+        void OnSessionSwitch(object sender, Microsoft.Win32.SessionSwitchEventArgs e)
+        {
+            if (e.Reason == Microsoft.Win32.SessionSwitchReason.SessionUnlock || e.Reason == Microsoft.Win32.SessionSwitchReason.ConsoleConnect)
+                Post(() => { if (!exiting) Service.CheckOffSoon(); });
+        }
         public void Post(Action action) { ui.Post(_ => action(), null); }
 
         public void ShowWindow()
@@ -267,6 +279,8 @@ namespace LumeRgb
         {
             if (exiting) return; exiting = true;
             updateTimer.Stop();
+            Microsoft.Win32.SystemEvents.PowerModeChanged -= OnPowerModeChanged;
+            Microsoft.Win32.SystemEvents.SessionSwitch -= OnSessionSwitch;
             // A downloaded update is installed on the way out, so the next start is already new.
             if (Updater.State == "ready") try { Updater.Apply(); } catch { }
             tray.Visible = false; tray.Dispose();

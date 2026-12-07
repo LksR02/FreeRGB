@@ -18,12 +18,15 @@ namespace LumeRgb
         List<RgbZone> GetZones();
         string[] EffectsFor(IEnumerable<string> keys);
         void Apply(List<ZoneSetting> settings);
+        // "Desligar tudo" / "Ligar tudo" only: the board also stores the result permanently (see MsiRgbController).
+        void ApplyAndSave(List<ZoneSetting> settings);
         void ApplyTransition(List<ZoneSetting> settings);
         bool KeyboardContinuous { get; }
         string TransitionNote { get; }
         void ApplyFast(List<ZoneSetting> settings);
         byte[] ReadBoardSnapshot();
         void RestoreBoard(byte[] snapshot);
+        void RestoreBoard(byte[] snapshot, bool save);
         // A device found at detection stopped answering: the service scans again instead of failing forever.
         bool NeedsRescan { get; }
         // Fast keyboard writes may use the native live mode (no blinking); false = classic SET_LEDPARAM.
@@ -197,7 +200,8 @@ namespace LumeRgb
             if (requested.Contains("X68HE")) return X68KeyboardController.SupportedEffects;
             return MsiRgbController.SupportedEffects;
         }
-        public void Apply(List<ZoneSetting> settings) { Write(settings, false); }
+        public void Apply(List<ZoneSetting> settings) { Write(settings, false, false); }
+        public void ApplyAndSave(List<ZoneSetting> settings) { Write(settings, false, true); }
         public void ApplyTransition(List<ZoneSetting> settings)
         {
             TransitionNote = null;
@@ -255,14 +259,15 @@ namespace LumeRgb
             foreach (var s in settings) if (s.BrightnessPercent < 0 || s.BrightnessPercent > 100 || s.SpeedPercent < 0 || s.SpeedPercent > 100)
                 throw new ArgumentException("Brilho ou ritmo fora da faixa válida.");
         }
-        void Write(List<ZoneSetting> settings, bool fast)
+        void Write(List<ZoneSetting> settings, bool fast) { Write(settings, fast, false); }
+        void Write(List<ZoneSetting> settings, bool fast, bool save)
         {
             ValidateSettings(settings);
             var boardSettings = settings.Where(s => s.Key != "X68HE").ToList();
             var keySettings = settings.Where(s => s.Key == "X68HE").ToList();
             LastWriteVerified = false; bool boardComplete = false;
             try {
-                if (boardSettings.Count > 0) { if (fast) motherboard.ApplyFast(boardSettings); else motherboard.Apply(boardSettings); boardComplete = true; }
+                if (boardSettings.Count > 0) { if (fast) motherboard.ApplyFast(boardSettings); else motherboard.Apply(boardSettings, save); boardComplete = true; }
                 // Reactive (fast) keyboard updates stream frames in the native "Screen color" mode: no blinking.
                 // A keyboard that refuses that mode gets the classic command instead (it may blink, but it works).
                 if (keySettings.Count > 0)
@@ -310,10 +315,11 @@ namespace LumeRgb
             if (motherboard == null) return null;
             motherboard.GetZones(); return motherboard.GetReportSnapshot();
         }
-        public void RestoreBoard(byte[] snapshot)
+        public void RestoreBoard(byte[] snapshot) { RestoreBoard(snapshot, false); }
+        public void RestoreBoard(byte[] snapshot, bool save)
         {
             if (motherboard == null) throw new InvalidOperationException("A placa configurada não está disponível.");
-            LastWriteVerified = false; motherboard.RestoreSnapshot(snapshot); LastWriteVerified = motherboard.LastWriteVerified;
+            LastWriteVerified = false; motherboard.RestoreSnapshot(snapshot, save); LastWriteVerified = motherboard.LastWriteVerified;
         }
         public void Dispose()
         {

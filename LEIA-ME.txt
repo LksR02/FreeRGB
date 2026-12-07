@@ -1,3 +1,35 @@
+LUME RGB 3.10 — A PLACA GUARDA O "DESLIGAR TUDO"
+
+CORRIGIDO NA 3.10
+• As luzes da placa voltavam a acender depois de um tempo com o PC parado:
+  o controlador da MSI reiniciava (sono, retomada, economia de energia do
+  USB) e voltava à configuração salva nele, acesa. Agora "Desligar tudo"
+  grava o desligado na memória permanente da placa e "Ligar tudo" grava a
+  iluminação restaurada. Só esses dois botões gravam (poucas vezes por dia);
+  Estúdio, cenas, perfis e Reações continuam sem gravar.
+• A conferência da 3.9 (apagar de novo o que acender sozinho) continua, agora
+  a cada 10 s, para os casos que a placa não cobre: teclado, outro programa
+  de RGB, etc.
+
+LUME RGB 3.9 — "DESLIGAR" CONTINUA DESLIGADO
+
+CORRIGIDO NA 3.9
+• Luzes desligadas pelo Lume voltavam a acender sozinhas depois de um tempo
+  com o PC parado. Agora, enquanto você deixa tudo desligado, o Lume confere
+  os dispositivos a cada 20 s, logo depois de qualquer evento de dispositivo
+  do Windows e ao voltar do sono ou desbloquear o PC. Se alguma zona
+  acender sem você pedir (por exemplo o controlador da placa reiniciando com
+  a configuração salva dele, o teclado acordando ou outro programa de RGB),
+  ela é apagada de novo. O "Ligar" continua restaurando as cores de antes.
+• A linha de status e o registro dizem qual zona acendeu e quais programas
+  de RGB conhecidos estavam abertos (MSI Center, SignalRGB, iCUE…), para
+  achar a causa. "Copiar diagnóstico" também mostra isso.
+• Com tudo desligado, as Reações não repintam zonas desligadas, mesmo que
+  outra zona tenha acendido por fora. A recuperação do teclado preso no
+  modo ao vivo também não o acende mais quando ele está desligado.
+• Uma zona que você acende de propósito enquanto o resto está desligado
+  continua acesa.
+
 LUME RGB 3.8 — MONITORAMENTO CORRIGIDO E TRANSIÇÕES DO X68HE
 
 NOVO NA 3.8
@@ -72,7 +104,10 @@ COMO FUNCIONA O DESLIGAR
 físico da placa e do teclado) e grava antes, em settings.json, o estado atual.
 "Ligar tudo" regrava esse estado. Se você aplicar uma cor a uma zona enquanto
 tudo está desligado, aquela zona acende e sai da memória.
-A placa nunca recebe a opção de salvar em flash.
+A placa grava na memória permanente dela somente nesses dois botões
+("Desligar tudo" e "Ligar tudo"): se o controlador reiniciar (sono,
+retomada, economia de energia do USB), ele volta como você deixou.
+Estúdio, cenas, perfis e Reações nunca gravam na placa.
 
 DISPOSITIVOS CONTROLADOS
 MSI B650M GAMING WIFI (MS-7E30): JRGB1, JRGB2, JRAINBOW1, JRAINBOW2.
