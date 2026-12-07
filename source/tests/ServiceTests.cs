@@ -13,10 +13,16 @@ class ServiceTests
     {
         public ushort VendorId { get; set; } public ushort ProductId { get; set; }
         public string Serial { get; set; } public string Path { get; set; } public int FeatureReportLength { get; set; }
-        public byte[] State; public int Writes;
+        public byte[] State; public int Writes, Saves, OldHalfSaves; bool expectNew;
         public FakeHid(byte[] state) { VendorId = 0x0DB0; ProductId = 0x0076; Serial = "7E3024102203"; Path = "fake"; FeatureReportLength = 761; State = (byte[])state.Clone(); }
         public byte[] GetFeature(byte id, int length) { return (byte[])State.Clone(); }
-        public void SetFeature(byte[] report) { MsiRgbController.ValidateReport(report); Writes++; State = (byte[])report.Clone(); }
+        public void SetFeature(byte[] report)
+        {
+            MsiRgbController.ValidateReport(report); Writes++;
+            // Native sequence: "current" then "new". Only the second half may ever carry the save flag.
+            if (report[184] == 1) { if (expectNew) Saves++; else OldHalfSaves++; }
+            expectNew = !expectNew; State = (byte[])report.Clone();
+        }
         public void Dispose() { }
     }
     class FakeKeys : IX68HidTransport
@@ -62,7 +68,7 @@ class ServiceTests
         service.SetPower(false).Wait(); s = service.Snapshot();
         Check(s.Power == "off" && s.Zones.All(z => z.CurrentBrightnessPercent == 0), "Desligar sets every zone to brightness 0");
         Check(keys.State[4] == 0 && keys.State[2] == 2, "keyboard off keeps its effect");
-        Check(hid.State[184] == 0, "never writes the flash-save flag");
+        Check(hid.Saves == 1 && hid.State[184] == 1, "Desligar tudo stores the off state in the board once");
         var memory = SettingsStore.Load(path).PowerMemory;
         Check(memory != null && memory.Zones.Count == 5 && memory.BoardReportBase64 != null, "state remembered on disk before switching off");
 
@@ -71,6 +77,12 @@ class ServiceTests
         Check(MsiRgbController.SnapshotMatches(original, hid.State), "board restored exactly (effects, colors, brightness)");
         Check(keys.State[4] == 3 && keys.State[6] == 10 && keys.State[7] == 200, "keyboard brightness and color restored");
         Check(SettingsStore.Load(path).PowerMemory == null, "memory cleared after restoring");
+        Check(hid.Saves == 2 && hid.OldHalfSaves == 0, "Ligar tudo stores the restored look in the board once; a read-back save flag is never re-sent");
+        int savesBefore = hid.Saves;
+        service.ApplyScene("ocean").Wait();
+        service.Apply(new List<ZoneSetting> { new ZoneSetting { Key = "JRGB1", Color = Color.Red, BrightnessPercent = 100, Effect = "Static", SpeedPercent = 50 } }).Wait();
+        service.ApplyColorToAll("#123456", "Static", 80, 50, null).Wait();
+        Check(hid.Saves == savesBefore && hid.State[184] == 0, "scenes, Studio and colour changes never store anything in the board");
 
         service.TogglePower().Wait(); Check(service.Snapshot().Power == "off", "toggle from on -> off");
         service.TogglePower().Wait(); Check(service.Snapshot().Power == "on", "toggle from off -> on");
@@ -118,6 +130,7 @@ class ServiceTests
         Check((s.Status ?? "").Contains("apagou de novo"), "the status line says what happened");
         int quiet = hid.Writes; System.Threading.Thread.Sleep(1000);
         Check(hid.Writes == quiet, "nothing is written while everything stays off");
+        Check(hid.OldHalfSaves == 0, "the guard's own writes never store anything");
         // A zone the user lights on purpose while off is not switched off by the guard.
         service.Apply(new List<ZoneSetting> { new ZoneSetting { Key = "X68HE", Color = Color.Lime, BrightnessPercent = 100, Effect = "Static", SpeedPercent = 50 } }).Wait();
         System.Threading.Thread.Sleep(1200);

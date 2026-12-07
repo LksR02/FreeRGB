@@ -14,10 +14,10 @@ class ReactiveTests
     {
         public ushort VendorId { get; set; } public ushort ProductId { get; set; }
         public string Serial { get; set; } public string Path { get; set; } public int FeatureReportLength { get; set; }
-        public byte[] State; public int Writes;
+        public byte[] State; public int Writes, Saves;
         public FakeHid(byte[] state) { VendorId = 0x0DB0; ProductId = 0x0076; Serial = "7E3024102203"; Path = "fake"; FeatureReportLength = 761; State = (byte[])state.Clone(); }
         public byte[] GetFeature(byte id, int length) { return (byte[])State.Clone(); }
-        public void SetFeature(byte[] report) { MsiRgbController.ValidateReport(report); Writes++; State = (byte[])report.Clone(); }
+        public void SetFeature(byte[] report) { MsiRgbController.ValidateReport(report); Writes++; if (report[184] == 1) Saves++; State = (byte[])report.Clone(); }
         public void Dispose() { }
     }
     class FakeKeys : IX68HidTransport
@@ -132,6 +132,9 @@ class ReactiveTests
         Check(hid.Writes == writes && keys.ModeWrites == keyWrites && keys.Frames == keyFrames, "reactions leave switched-off zones alone even when the state is mixed");
         service.SetPower(true).Wait(); for (int i = 0; i < 12; i++) { engine.Step(1); Settle(service); }
         Check(Zone(service, "X68HE").CurrentColor.G == 255, "after Ligar the rule takes over again");
+        int saves = hid.Saves;
+        for (int i = 0; i < 12; i++) { sensors.Values["gpu_temp"] = 40 + i * 3; engine.Step(1); Settle(service); }
+        Check(hid.Saves == saves && hid.State[184] == 0, "reactive board writes never store anything in the board, even right after a save");
 
         // (rhythm tests run before switching off)
         // Disabling restores what was there before reactions started

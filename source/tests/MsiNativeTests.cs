@@ -91,9 +91,13 @@ class MsiNativeTests
         });
         Run("reject EEPROM, wrong report, short frame and unsafe native padding", delegate()
         {
+            // A report read right after a save may echo the flag: accepted, but anything built from it is not saved.
             byte[] flash = (byte[])original.Clone(); flash[184] = 1;
-            Throws<InvalidDataException>(delegate { MsiRgbController.BuildReport(flash, All()); });
-            Throws<InvalidDataException>(delegate { WindowsHidTransport.PrepareNativeFeature(flash, 761); });
+            Check(MsiRgbController.BuildReport(flash, All())[184] == 0, "a change built from a saved read-back is not saved");
+            Check(MsiRgbController.Unsaved(flash)[184] == 0 && flash[184] == 1, "Unsaved clears the flag on a copy");
+            byte[] unknown = (byte[])original.Clone(); unknown[184] = 2;
+            Throws<InvalidDataException>(delegate { MsiRgbController.BuildReport(unknown, All()); });
+            Throws<InvalidDataException>(delegate { WindowsHidTransport.PrepareNativeFeature(unknown, 761); });
             Throws<InvalidDataException>(delegate { MsiRgbController.ValidateReport(new byte[184]); });
             byte[] wrong = (byte[])original.Clone(); wrong[0] = 0x53; Throws<InvalidDataException>(delegate { MsiRgbController.ValidateReport(wrong); });
             byte[] padded = WindowsHidTransport.PrepareNativeFeature(original, 761);

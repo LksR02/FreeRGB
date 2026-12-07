@@ -248,7 +248,7 @@ namespace LumeRgb
         // every OffGuardSeconds and right after a rescan or a resume. A zone found lit again (the board's controller
         // restarting with its own saved settings, the keyboard waking, another RGB program) is switched off again;
         // the memory for "Ligar" is kept as it was.
-        internal double OffGuardSeconds = 20;
+        internal double OffGuardSeconds = 10;
         DateTime offGuardAt = DateTime.MinValue;
         public void CheckOffSoon() { lock (gate) offGuardAt = DateTime.UtcNow.AddSeconds(1); signal.Set(); }
         // Zones the user switched off and has not lit again since.
@@ -486,7 +486,8 @@ namespace LumeRgb
         {
             var off = current.Select(z => new ZoneSetting { Key = z.Key, Color = z.CurrentColor, BrightnessPercent = 0,
                 Effect = Normalize(z.Key, z.Effect), SpeedPercent = z.CurrentSpeedPercent }).ToList();
-            try { backend.Apply(off); } catch { TryRefresh(); throw; }
+            // Stored in the board: a controller that restarts while idle (sleep, USB power saving) stays off.
+            try { backend.ApplyAndSave(off); } catch { TryRefresh(); throw; }
             Refresh();
         }
         void PowerOnNow()
@@ -496,7 +497,7 @@ namespace LumeRgb
             if (memory != null && memory.SetupIdentity != identity) memory = null;
             if (memory != null && memory.BoardReportBase64 != null && backend.HasBoard)
             {
-                try { backend.RestoreBoard(Convert.FromBase64String(memory.BoardReportBase64)); }
+                try { backend.RestoreBoard(Convert.FromBase64String(memory.BoardReportBase64), true); }
                 catch { TryRefresh(); throw; }
             }
             Refresh();
@@ -516,7 +517,8 @@ namespace LumeRgb
                 foreach (var z in current.Where(c => BoardKeys.Contains(c.Key) && !targets.Any(t => t.Key == c.Key)))
                     targets.Add(new ZoneSetting { Key = z.Key, Color = z.CurrentColor, BrightnessPercent = z.CurrentBrightnessPercent,
                         Effect = Normalize(z.Key, z.Effect), SpeedPercent = z.CurrentSpeedPercent });
-            if (targets.Count > 0) { try { backend.Apply(targets); } catch { TryRefresh(); throw; } Refresh(); }
+            // The board keeps the restored look permanently too (it was stored as off by "Desligar tudo").
+            if (targets.Count > 0) { try { backend.ApplyAndSave(targets); } catch { TryRefresh(); throw; } Refresh(); }
             Mutate(s => s.PowerMemory = null);
         }
         void ForgetPower(IEnumerable<string> keys)

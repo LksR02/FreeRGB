@@ -104,7 +104,11 @@ namespace LumeRgb
         {
             lock (gate) { RequireConnected(); return (byte[])latest.Clone(); }
         }
-        public void Apply(List<ZoneSetting> settings)
+        public void Apply(List<ZoneSetting> settings) { Apply(settings, false); }
+        // save = also store the result in the controller's permanent memory (byte 184, the "save to device" of
+        // OpenRGB's MSI 185-byte controller). Used only by "Desligar tudo" / "Ligar tudo": a controller that
+        // restarts (sleep, resume, USB power saving) then comes back in the state the user chose, not in its own.
+        public void Apply(List<ZoneSetting> settings, bool save)
         {
             lock (gate)
             {
@@ -112,9 +116,10 @@ namespace LumeRgb
                 try
                 {
                     ValidateSettings(settings); // Validate every selection before any write.
-                    byte[] old = ReadReport();
+                    byte[] old = Unsaved(ReadReport());
                     byte[] next = BuildReport(old, settings);
-                    // Native MSI sequence: current settings first, then new settings. No flash save.
+                    if (save) next[184] = 1;
+                    // Native MSI sequence: current settings first, then new settings (saved only when asked).
                     transport.SetFeature((byte[])old.Clone());
                     transport.SetFeature((byte[])next.Clone());
                     // Firmware acknowledges USB transfers before updating its settings buffer.
@@ -145,8 +150,9 @@ namespace LumeRgb
                 try
                 {
                     if (latest == null) latest = ReadReport();
-                    byte[] next = BuildReport(latest, settings);
-                    transport.SetFeature((byte[])latest.Clone());
+                    byte[] old = Unsaved(latest);
+                    byte[] next = BuildReport(old, settings);
+                    transport.SetFeature(old);
                     transport.SetFeature((byte[])next.Clone());
                     latest = next;
                 }
@@ -157,8 +163,9 @@ namespace LumeRgb
         }
         // Writes back a report previously read from this same controller (used by "Ligar" to
         // restore exactly the effect that was active before "Desligar"). Same native sequence
-        // as Apply: current settings first, then the saved ones. Never sets the flash flag.
-        public void RestoreSnapshot(byte[] snapshot)
+        // as Apply: current settings first, then the saved ones; stored permanently only when save is set.
+        public void RestoreSnapshot(byte[] snapshot) { RestoreSnapshot(snapshot, false); }
+        public void RestoreSnapshot(byte[] snapshot, bool save)
         {
             lock (gate)
             {
@@ -166,9 +173,11 @@ namespace LumeRgb
                 ValidateReport(snapshot);
                 try
                 {
-                    byte[] old = ReadReport();
+                    byte[] old = Unsaved(ReadReport());
+                    byte[] target = Unsaved(snapshot);
+                    if (save) target[184] = 1;
                     transport.SetFeature((byte[])old.Clone());
-                    transport.SetFeature((byte[])snapshot.Clone());
+                    transport.SetFeature((byte[])target.Clone());
                     Stopwatch settle = Stopwatch.StartNew();
                     do
                     {
@@ -201,8 +210,12 @@ namespace LumeRgb
         {
             if (report == null || report.Length != ReportLength || report[0] != 0x52)
                 throw new InvalidDataException("O controlador não retornou o relatório MSI 0x52 com 185 bytes.");
-            if (report[184] != 0) throw new InvalidDataException("Relatório MSI com flag de gravação permanente inesperada. Nenhuma alteração foi enviada.");
+            // Byte 184 is the "save to permanent memory" flag: 0 or 1 (a controller may echo the last save).
+            if (report[184] > 1) throw new InvalidDataException("Relatório MSI com flag de gravação permanente desconhecida. Nenhuma alteração foi enviada.");
         }
+        // Every write except an explicit save goes out with the save flag cleared, even when the report was read
+        // back right after a save (the "current settings first" half of the native sequence must never store anything).
+        internal static byte[] Unsaved(byte[] report) { byte[] copy = (byte[])report.Clone(); copy[184] = 0; return copy; }
         private static int ZoneIndex(string key)
         {
             for (int i = 0; i < keys.Length; i++) if (String.Equals(keys[i], key, StringComparison.Ordinal)) return i;
