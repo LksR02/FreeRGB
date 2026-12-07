@@ -33,6 +33,15 @@ if (Test-Path -LiteralPath $log)
     Write-Output '--- erro.log ---'; Write-Output $text; Write-Output '----------------'
     if ($text -match 'Exception|encontrou um erro') { $problems += 'O registro de erros tem uma exceção.' }
 }
+if ($process.HasExited -and $process.ExitCode -ne 0)
+{
+    # The CLR writes the unhandled exception and its stack to the Application event log (.NET Runtime, 1026).
+    Write-Output '--- Visualizador de Eventos (Aplicativo) ---'
+    Get-WinEvent -LogName Application -MaxEvents 30 -ErrorAction SilentlyContinue |
+        Where-Object { $_.ProviderName -in '.NET Runtime', 'Application Error' -and $_.TimeCreated -gt (Get-Date).AddMinutes(-5) } |
+        ForEach-Object { Write-Output ("[" + $_.ProviderName + " " + $_.Id + "]"); Write-Output $_.Message; Write-Output '' }
+    Write-Output '--------------------------------------------'
+}
 if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
 Get-Process -Name LumeRGB -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 if ($problems.Count -gt 0) { throw ($problems -join ' ') }
