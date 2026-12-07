@@ -6,12 +6,21 @@ $Exe = (Resolve-Path -LiteralPath $Exe).Path
 $log = Join-Path $env:LOCALAPPDATA 'LumeRGBStandalone\erro.log'
 if (Test-Path -LiteralPath $log) { Remove-Item -LiteralPath $log -Force }
 Get-ChildItem -LiteralPath (Split-Path -Parent $Exe) -Recurse -File | Unblock-File -ErrorAction SilentlyContinue
+# A build without version.json is "unknown" to the updater, which would replace it with main within seconds.
+# Mark it as a local build (like a COMPILAR.bat build) so the test sees this exact exe.
+$version = Join-Path (Split-Path -Parent $Exe) 'version.json'
+if (-not (Test-Path -LiteralPath $version)) { Set-Content -LiteralPath $version -Value '{"commit":"ci","localBuild":true}' -Encoding ASCII; Write-Output 'version.json ausente: marcado como build local.' }
+else { Write-Output ("version.json: " + (Get-Content -LiteralPath $version -Raw)) }
 Write-Output "Abrindo: $Exe"
 $process = Start-Process -FilePath $Exe -ArgumentList '--background' -WorkingDirectory (Split-Path -Parent $Exe) -PassThru
 Start-Sleep -Seconds 25
 $process.Refresh()
 $problems = @()
-if ($process.HasExited) { $problems += "O Lume fechou sozinho (código $($process.ExitCode))." }
+if ($process.HasExited)
+{
+    $others = Get-Process -Name LumeRGB -ErrorAction SilentlyContinue | ForEach-Object { "PID $($_.Id) $($_.Path)" }
+    $problems += "O Lume fechou sozinho (código $($process.ExitCode)). Outros LumeRGB rodando: $($others -join '; ')"
+}
 else
 {
     # An error dialog ("O Lume RGB encontrou um erro") keeps the process alive: look at its windows too.
